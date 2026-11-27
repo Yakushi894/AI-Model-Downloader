@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Model Downloader</title>
+<style>
+  :root{color-scheme:dark}
+  body{font-family:system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;background:#111418;color:#e8eaed;margin:0;padding:16px}
+  .wrap{max-width:980px;margin:0 auto}
+  h1{font-size:20px;margin:4px 0 12px}
+  .card{background:#1b1f24;border:1px solid #2c3138;border-radius:10px;padding:14px;margin-bottom:14px}
+  textarea{width:100%;box-sizing:border-box;background:#0d0f12;color:#e8eaed;border:1px solid #333a42;border-radius:8px;padding:10px;font-size:14px;min-height:74px}
+  input[type=text],input[type=password],input[type=number]{background:#0d0f12;color:#e8eaed;border:1px solid #333a42;border-radius:8px;padding:8px 10px;font-size:14px}
+  button{background:#2f6feb;color:#fff;border:0;border-radius:8px;padding:9px 16px;font-size:14px;cursor:pointer}
+  button.sub{background:#333a42}
+  button.danger{background:#8b2c2c}
+  button:disabled{opacity:.45;cursor:default}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .job{border-top:1px solid #2c3138;padding:10px 2px}
+  .job:first-child{border-top:0}
+  .name{font-weight:600;word-break:break-all}
+  .meta{color:#9aa3ad;font-size:12.5px;word-break:break-all}
+  .bar{height:10px;background:#0d0f12;border-radius:5px;overflow:hidden;margin:6px 0}
+  .bar>i{display:block;height:100%;background:#2f6feb;transition:width .5s}
+  .done>i{background:#2ea043}.failed>i{background:#d73a49}.paused>i{background:#d29922}
+  .badge{font-size:11.5px;padding:2px 8px;border-radius:99px;background:#333a42}
+  .small{font-size:12.5px;color:#9aa3ad}
+  details summary{cursor:pointer}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>📥 AI Model Downloader</h1>
+
+  <div class="card">
+    <div class="small" style="margin-bottom:6px">ダウンロードしたいURL（1行に1つ）。Hugging Face のリポジトリURLを貼ると全ファイルを展開します。</div>
+    <textarea id="urls" placeholder="https://huggingface.co/作者/モデル名&#10;https://huggingface.co/作者/モデル名/resolve/main/model.gguf&#10;https://example.com/file.zip"></textarea>
+    <div class="row" style="margin-top:10px">
+      <input type="text" id="subdir" placeholder="保存先サブフォルダ（空=自動）" style="flex:1;min-width:200px">
+      <button id="addBtn">ダウンロード開始</button>
+    </div>
+    <div id="addMsg" class="small" style="margin-top:6px"></div>
+    <div class="small" style="margin-top:8px">※ ブラウザを閉じてもダウンロードは続きます。中断しても途中から再開できます。</div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <b>ダウンロード一覧</b>
+      <span class="small" id="disk"></span>
+    </div>
+    <div class="small" id="schedBanner" style="margin-top:6px"></div>
+    <div id="jobs"><div class="small">まだありません</div></div>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>設定</summary>
+      <div class="row" style="margin-top:10px">
+        <label class="small">HFトークン（gatedモデル用、任意）</label>
+        <input type="password" id="hf_token" style="flex:1;min-width:200px" placeholder="未設定">
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label class="small">同時ダウンロード数</label>
+        <input type="number" id="max_concurrent" min="1" max="4" style="width:70px">
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label class="small">最大DL速度（全体）</label>
+        <input type="number" id="max_speed_mbps" min="0" step="0.5" style="width:90px">
+        <span class="small">MB/s（0 = 無制限）</span>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <label class="small"><input type="checkbox" id="schedule_enabled"> DLできる時間帯を指定する</label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <input type="time" id="schedule_start">
+        <span class="small">〜</span>
+        <input type="time" id="schedule_end">
+        <span class="small">（日をまたぐ指定OK。例: 23:00〜06:00）</span>
+      </div>
+      <div class="row" style="margin-top:8px" id="daysRow">
+        <span class="small">曜日:</span>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="sub" id="saveSettings">保存</button>
+        <span class="small" id="setMsg"></span>
+      </div>
+      <div class="small" style="margin-top:8px">時間帯の外ではDLは自動で待機し、時間帯に入ると途中から自動再開します。家族がネットを使う時間帯を外す用途に。</div>
+    </details>
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const fmt=n=>{if(n==null)return"?";const u=["B","KB","MB","GB","TB"];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++}return n.toFixed(i?1:0)+" "+u[i]};
+const eta=(j)=>{if(!j.total||!j.speed)return"";const s=(j.total-j.downloaded)/j.speed;if(!isFinite(s))return"";return " 残り約"+(s>3600?Math.round(s/360)/10+"時間":s>60?Math.round(s/60)+"分":Math.ceil(s)+"秒")};
+const STATUS={queued:"待機中",downloading:"DL中",paused:"一時停止",scheduled:"時間帯待機",completed:"完了",failed:"失敗",cancelled:"キャンセル"};
+const DAYNAMES=["月","火","水","木","金","土","日"];
+$("daysRow").innerHTML='<span class="small">曜日:</span>'+DAYNAMES.map((n,i)=>`<label class="small"><input type="checkbox" class="daycb" value="${i}"> ${n}</label>`).join("");
+async function act(id,a){await fetch(`/api/jobs/${id}/${a}`,{method:"POST"});refresh()}
+async function refresh(){
+  try{
+    const r=await fetch("/api/jobs");const d=await r.json();
+    if(d.disk&&d.disk.downloads)$("disk").textContent="保存先の空き: "+fmt(d.disk.downloads.free)+" / "+fmt(d.disk.downloads.total);
+    if(d.schedule)$("schedBanner").textContent=d.schedule.enabled?(d.schedule.allowed?`⏰ DL時間帯の中です（${d.schedule.start}〜${d.schedule.end}）`:`⏰ 現在はDL時間帯の外です（${d.schedule.start}〜${d.schedule.end} のみDLします）`):"";
+    if(!d.jobs.length){$("jobs").innerHTML='<div class="small">まだありません</div>';return}
+    $("jobs").innerHTML=d.jobs.map(j=>{
+      const pct=j.percent==null?0:j.percent;
+      const btns=[];
+      if(j.status==="downloading")btns.push(`<button class="sub" onclick="act(${j.id},'pause')">一時停止</button>`);
+      if(["paused","failed","cancelled","scheduled"].includes(j.status))btns.push(`<button class="sub" onclick="act(${j.id},'resume')">再開</button>`);
+      if(["queued","downloading","paused"].includes(j.status))btns.push(`<button class="sub" onclick="act(${j.id},'cancel')">キャンセル</button>`);
+      btns.push(`<button class="danger" onclick="if(confirm('一覧から削除しますか？（完成済みファイルは残ります）'))act(${j.id},'delete')">削除</button>`);
+      return `<div class="job">
+        <div class="row" style="justify-content:space-between"><span class="name">${(j.subdir?j.subdir+"/":"")+escapeHtml(j.relpath)}</span><span class="badge">${STATUS[j.status]||j.status}</span></div>
+        <div class="bar ${j.status}"><i style="width:${pct}%"></i></div>
+        <div class="meta">${j.percent==null?"サイズ不明":j.percent+"%"} ・ ${fmt(j.downloaded)} / ${fmt(j.total)}${j.status==="downloading"&&j.speed?" ・ "+fmt(j.speed)+"/s"+eta(j):""}${j.error?" ・ ⚠ "+escapeHtml(j.error):""}</div>
+        <div class="meta">${escapeHtml(j.url)}</div>
+        <div class="row" style="margin-top:6px">${btns.join("")}</div>
+      </div>`}).join("");
+  }catch(e){}
+}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+$("addBtn").onclick=async()=>{
+  const urls=$("urls").value.trim();if(!urls)return;
+  $("addBtn").disabled=true;$("addMsg").textContent="展開中…（HFリポジトリは少し時間がかかります）";
+  const r=await fetch("/api/add",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({urls,subdir:$("subdir").value})});
+  const d=await r.json();
+  $("addMsg").textContent=(d.added?d.added.length+"件を追加しました。":"")+(d.errors&&d.errors.length?" エラー: "+d.errors.join(" / "):"");
+  if(d.added&&d.added.length)$("urls").value="";
+  $("addBtn").disabled=false;refresh();
+};
+$("saveSettings").onclick=async()=>{
+  const days=[...document.querySelectorAll(".daycb")].filter(c=>c.checked).map(c=>Number(c.value));
+  await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({hf_token:$("hf_token").value,max_concurrent:$("max_concurrent").value,max_speed_mbps:$("max_speed_mbps").value,schedule_enabled:$("schedule_enabled").checked,schedule_start:$("schedule_start").value,schedule_end:$("schedule_end").value,schedule_days:days})});
+  $("setMsg").textContent="保存しました";loadSettings();refresh();
+};
+async function loadSettings(){
+  const s=await (await fetch("/api/settings")).json();
+  $("hf_token").value=s.hf_token==="***"?"":s.hf_token;$("hf_token").placeholder=s.hf_token==="***"?"設定済み（変更する場合のみ入力）":"未設定";
+  $("max_concurrent").value=s.max_concurrent||2;
+  $("max_speed_mbps").value=s.max_speed_mbps||0;
+  $("schedule_enabled").checked=!!s.schedule_enabled;
+  $("schedule_start").value=s.schedule_start||"01:00";
+  $("schedule_end").value=s.schedule_end||"06:00";
+  const days=new Set(s.schedule_days||[0,1,2,3,4,5,6]);
+  document.querySelectorAll(".daycb").forEach(c=>c.checked=days.has(Number(c.value)));
+}
+loadSettings();refresh();setInterval(refresh,1000);
+</script>
+</body>
+</html>
