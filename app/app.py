@@ -382,6 +382,95 @@ def worker_loop():
       time.sleep(0.5)
 
 
+def folder_status():
+    """フォルダの読み込み・書き込み権限を確認する(実際に書いて消す)。"""
+    out = []
+    for label, path in (("管理・一時キャッシュ (/work)", WORK_DIR),
+                        ("保存先 (/downloads)", DL_DIR)):
+        st = {"label": label, "path": path, "exists": os.path.isdir(path),
+              "read": False, "write": False, "free": None, "total": None, "error": ""}
+        if st["exists"]:
+            try:
+                os.listdir(path)
+                st["read"] = True
+            except Exception as e:
+                st["error"] = f"読み込み不可: {e}"
+            probe = os.path.join(path, ".mdl_perm_test")
+            try:
+                with open(probe, "wb") as f:
+                    f.write(b"ok")
+                os.remove(probe)
+                st["write"] = True
+            except Exception as e:
+                st["error"] = (st["error"] + " " if st["error"] else "") + f"書き込み不可: {e}"
+            try:
+                u = shutil.disk_usage(path)
+                st["free"], st["total"] = u.free, u.total
+            except Exception:
+                pass
+        else:
+            st["error"] = "フォルダが存在しません(ボリューム割り当てを確認してください)"
+        out.append(st)
+    return out
+
+
+_files_cache = {"ts": 0, "data": []}
+
+
+def list_downloaded():
+    """保存先にあるDL済みファイルの一覧(3秒キャッシュ)。"""
+    now = time.time()
+    if now - _files_cache["ts"] < 3:
+        return _files_cache["data"]
+    out = []
+    for root, _dirs, files in os.walk(DL_DIR):
+        for name in files:
+            p = os.path.join(root, name)
+            try:
+                s = os.stat(p)
+            except Exception:
+                continue
+            out.append({"path": os.path.relpath(p, DL_DIR),
+                        "size": s.st_size, "mtime": s.st_mtime})
+            if len(out) >= 2000:
+                break
+    out.sort(key=lambda x: -x["mtime"])
+    _files_cache.update(ts=now, data=out)
+    return out
+
+
+def head_size(url):
+    """HEADでファイルサイズを取得(取れなければ None)。"""
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers=auth_headers(url))
+        with urllib.request.urlopen(req, timeout=20) as r:
+            cl = r.headers.get("Content-Length")
+            return int(cl) if cl is not None else None
+    except Exception:
+        return None
+
+
+def preview_items(urls_text, subdir_hint=""):
+    """DL開始前プレビュー: 展開したファイル一覧と個別/合計サイズ。"""
+    from concurrent.futures import ThreadPoolExecutor
+    files, errors = [], []
+    for line in urls_text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            for dl_url, rel, subdir in expand_url(line, subdir_hint.strip().strip("/")):
+                files.append({"url": dl_url, "relpath": rel, "subdir": subdir, "size": None})
+        except Exception as e:
+            errors.append(f"{line}: {e}")
+    if files:
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for f, size in zip(files, ex.map(lambda f: head_size(f["url"]), files)):
+                f["size"] = size
+    total = sum(f["size"] for f in files if f["size"] is not None)
+    return files, total, errors
+
+
 # ---------------- Web ----------------
 
 INDEX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
@@ -433,7 +522,8 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:
                     pass
             st = load_settings()
-            self.send_json({"jobs": jobs_json(), "disk": disk, "schedule": {
+            self.send_json({"jobs": jobs_json(), "disk": disk,
+                            "folders": folder_status(), "schedule": {
                 "enabled": bool(st.get("schedule_enabled")),
                 "allowed": allowed_now(),
                 "start": st.get("schedule_start"), "end": st.get("schedule_end"),
@@ -443,15 +533,36 @@ class Handler(BaseHTTPRequestHandler):
             s = load_settings()
             s["hf_token"] = "***" if s.get("hf_token") else ""
             self.send_json(s)
+        elif self.path == "/api/files":
+            files = list_downloaded()
+            self.send_json({"files": files,
+                            "total_size": sum(f["size"] for f in files),
+                            "count": len(files)})
         else:
             self.send_json({"error": "not found"}, 404)
 
     def do_POST(self):
         try:
-            if self.path == "/api/add":
+            if self.path == "/api/preview":
+                data = self.read_json()
+                files, total, errors = preview_items(data.get("urls", ""), data.get("subdir", ""))
+                self.send_json({"files": files, "total": total, "errors": errors})
+            elif self.path == "/api/add":
                 data = self.read_json()
                 added, errors = add_jobs(data.get("urls", ""), data.get("subdir", ""))
                 self.send_json({"added": added, "errors": errors})
+            elif self.path == "/api/clear_finished":
+                with _db_lock, db() as con:
+                    rows = con.execute(
+                        "SELECT id FROM jobs WHERE status IN ('completed','cancelled','failed')"
+                    ).fetchall()
+                    for r in rows:
+                        p = part_path(r["id"])
+                        if os.path.exists(p):
+                            os.remove(p)
+                    con.execute(
+                        "DELETE FROM jobs WHERE status IN ('completed','cancelled','failed')")
+                self.send_json({"ok": True, "cleared": len(rows)})
             elif self.path == "/api/settings":
                 data = self.read_json()
                 s = load_settings()
