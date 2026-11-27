@@ -1,0 +1,12 @@
+services:
+  ai-model-downloader:
+    image: yuichi894/ai-model-downloader:latest
+    container_name: ai-model-downloader
+    restart: unless-stopped
+    ports:
+      - "18081:8080"
+    volumes:
+      # 管理・設定・一時キャッシュ(.part)用
+      - /volume1/docker/ai-model-downloader/work:/work
+      # ↓ 左側を「モデルを保存したいフォルダ」に書き換えてください
+      - /volume1/models:/downloads
