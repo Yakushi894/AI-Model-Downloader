@@ -176,21 +176,49 @@ $("addBtn").onclick=async()=>{
     if(d.errors&&d.errors.length&&!d.files.length){
       $("previewBody").innerHTML=`<div class="ng">${d.errors.map(escapeHtml).join("<br>")}</div>`;
     }else{
-      const rows=d.files.map(f=>`<tr><td>${escapeHtml((f.subdir?f.subdir+"/":"")+f.relpath)}</td><td class="num">${fmt(f.size)}</td></tr>`).join("");
-      const unknown=d.files.filter(f=>f.size==null).length;
-      $("previewBody").innerHTML=`<table><tr><th>ファイル</th><th style="text-align:right">サイズ</th></tr>${rows}</table>
-        <div style="margin-top:10px"><b>合計: ${fmt(d.total)}</b>（${d.files.length}ファイル${unknown?`、うち${unknown}件はサイズ不明`:""}）</div>
+      const files=[...d.files].sort((a,b)=>((a.subdir||"")+"/"+a.relpath).localeCompare((b.subdir||"")+"/"+b.relpath));
+      previewData.files=files;
+      let html=`<div class="small" style="margin-bottom:8px">ダウンロードするファイルを選んでください。フォルダ（Q2_0 など量子化別フォルダ）単位で一括選択もできます。</div><table><tr><th style="width:36px"></th><th>ファイル</th><th style="text-align:right">サイズ</th></tr>`;
+      let lastGroup=null;
+      files.forEach((f,i)=>{
+        const full=(f.subdir?f.subdir+"/":"")+f.relpath;
+        const group=f.relpath.includes("/")?full.slice(0,full.lastIndexOf("/")):(f.subdir||"（ルート）");
+        if(group!==lastGroup){
+          lastGroup=group;
+          html+=`<tr><td colspan="3" style="background:#eef3f0"><b>📁 ${escapeHtml(group)}</b> <button class="sub" style="padding:3px 10px;font-size:12px" onclick="pvGroup('${escapeHtml(group)}',true)">全選択</button> <button class="sub" style="padding:3px 10px;font-size:12px" onclick="pvGroup('${escapeHtml(group)}',false)">全解除</button></td></tr>`;
+        }
+        html+=`<tr><td><input type="checkbox" class="pv-check" data-i="${i}" data-group="${escapeHtml(group)}" checked onchange="pvUpdate()"></td><td>${escapeHtml(full)}</td><td class="num">${fmt(f.size)}</td></tr>`;
+      });
+      html+=`</table><div style="margin-top:10px" id="pvTotal"></div>
         ${d.errors&&d.errors.length?`<div class="ng" style="margin-top:8px">${d.errors.map(escapeHtml).join("<br>")}</div>`:""}
         <div class="hint">保存先フォルダの空き容量と比べて、問題ないか確認してください。</div>`;
-      $("previewStart").disabled=false;
+      $("previewBody").innerHTML=html;
+      pvUpdate();
     }
   }catch(e){$("previewBody").innerHTML='<div class="ng">確認に失敗しました</div>'}
   $("addBtn").disabled=false;
 };
+function pvSelected(){
+  return [...document.querySelectorAll(".pv-check")].filter(c=>c.checked).map(c=>previewData.files[Number(c.dataset.i)]);
+}
+function pvGroup(group,on){
+  document.querySelectorAll(".pv-check").forEach(c=>{if(c.dataset.group===group)c.checked=on});
+  pvUpdate();
+}
+function pvUpdate(){
+  if(!previewData||!previewData.files)return;
+  const sel=pvSelected();
+  const total=sel.reduce((a,f)=>a+(f.size||0),0);
+  const unknown=sel.filter(f=>f.size==null).length;
+  const el=$("pvTotal");
+  if(el)el.innerHTML=`<b>選択中: ${sel.length}ファイル ・ 合計 ${fmt(total)}</b>${unknown?`（うち${unknown}件はサイズ不明）`:""}`;
+  $("previewStart").disabled=sel.length===0;
+}
 $("previewCancel").onclick=()=>{$("modalBg").style.display="none"};
 $("previewStart").onclick=async()=>{
   $("previewStart").disabled=true;
-  const d=await (await fetch("/api/add",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({urls:$("urls").value,subdir:$("subdir").value})})).json();
+  const items=pvSelected().map(f=>({url:f.url,relpath:f.relpath,subdir:f.subdir}));
+  const d=await (await fetch("/api/add",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({items})})).json();
   $("modalBg").style.display="none";
   $("addMsg").textContent=(d.added?d.added.length+"件のダウンロードを開始しました。":"")+(d.errors&&d.errors.length?" エラー: "+d.errors.join(" / "):"");
   if(d.added&&d.added.length)$("urls").value="";

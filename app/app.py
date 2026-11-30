@@ -238,6 +238,26 @@ def expand_url(url, subdir_hint=""):
     return [(url, name, subdir_hint)]
 
 
+def add_jobs_items(items):
+    """プレビューで選択されたファイルだけをジョブ登録する。"""
+    added = []
+    with _db_lock, db() as con:
+        for it in items or []:
+            url = str(it.get("url", "")).strip()
+            rel = str(it.get("relpath", "")).strip().lstrip("/")
+            subdir = str(it.get("subdir", "")).strip().strip("/")
+            if not url.startswith(("http://", "https://")) or not rel:
+                continue
+            if ".." in rel.split("/") or ".." in subdir.split("/"):
+                continue
+            cur = con.execute(
+                "INSERT INTO jobs(url, relpath, subdir, status, created_at, updated_at)"
+                " VALUES(?,?,?,'queued',?,?)",
+                (url, rel, subdir, time.time(), time.time()))
+            added.append(cur.lastrowid)
+    return added
+
+
 def add_jobs(urls_text, subdir_hint=""):
     added, errors = [], []
     for line in urls_text.splitlines():
@@ -549,8 +569,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"files": files, "total": total, "errors": errors})
             elif self.path == "/api/add":
                 data = self.read_json()
-                added, errors = add_jobs(data.get("urls", ""), data.get("subdir", ""))
-                self.send_json({"added": added, "errors": errors})
+                if data.get("items") is not None:
+                    self.send_json({"added": add_jobs_items(data["items"]), "errors": []})
+                else:
+                    added, errors = add_jobs(data.get("urls", ""), data.get("subdir", ""))
+                    self.send_json({"added": added, "errors": errors})
             elif self.path == "/api/clear_finished":
                 with _db_lock, db() as con:
                     rows = con.execute(
