@@ -91,7 +91,7 @@
     <summary>設定</summary>
     <div class="sgrid">
       <label>HFトークン（任意）</label>
-      <input type="password" id="hf_token" placeholder="未設定">
+      <span class="row"><input type="password" id="hf_token" placeholder="未設定" style="flex:1;min-width:200px"> <button class="sub" id="clearToken" style="padding:6px 12px;font-size:12.5px;display:none">トークンを削除</button></span>
       <span class="note">gated（認証が必要な）モデル用。管理フォルダ内に保存されます。</span>
       <label>同時ダウンロード数</label>
       <input type="number" id="max_concurrent" min="1" max="4" style="width:80px">
@@ -127,7 +127,7 @@
 const $=id=>document.getElementById(id);
 const fmt=n=>{if(n==null)return"不明";const u=["B","KB","MB","GB","TB"];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++}return n.toFixed(i?1:0)+" "+u[i]};
 const dt=ts=>new Date(ts*1000).toLocaleString("ja-JP");
-const eta=j=>{if(!j.total||!j.speed)return"";const s=(j.total-j.downloaded)/j.speed;if(!isFinite(s))return"";return " 残り約"+(s>3600?Math.round(s/360)/10+"時間":s>60?Math.round(s/60)+"分":Math.ceil(s)+"秒")};
+const eta=j=>{if(!j.total||!(j.speed>0))return"";const s=(j.total-j.downloaded)/j.speed;if(!isFinite(s))return"";return " 残り約"+(s>3600?Math.round(s/360)/10+"時間":s>60?Math.round(s/60)+"分":Math.ceil(s)+"秒")};
 const STATUS={queued:"待機中",downloading:"DL中",paused:"一時停止",scheduled:"時間帯待機",completed:"完了",failed:"失敗",cancelled:"キャンセル"};
 const DAYNAMES=["月","火","水","木","金","土","日"];
 $("daysRow").innerHTML=DAYNAMES.map((n,i)=>`<label class="small"><input type="checkbox" class="daycb" value="${i}"> ${n}</label>`).join("");
@@ -154,17 +154,17 @@ async function refresh(){
       return `<div class="job">
         <div class="row" style="justify-content:space-between"><span class="name">${escapeHtml((j.subdir?j.subdir+"/":"")+j.relpath)}</span><span class="badge">${STATUS[j.status]||j.status}</span></div>
         <div class="bar ${j.status}"><i style="width:${pct}%"></i></div>
-        <div class="meta">${j.percent==null?"サイズ不明":j.percent+"%"} ・ ${fmt(j.downloaded)} / ${fmt(j.total)}${j.status==="downloading"&&j.speed?" ・ "+fmt(j.speed)+"/s"+eta(j):""}${j.error?" ・ ⚠ "+escapeHtml(j.error):""}</div>
+        <div class="meta">${j.percent==null?"サイズ不明":j.percent+"%"} ・ ${fmt(j.downloaded)} / ${fmt(j.total)}${j.status==="downloading"&&j.speed>0?" ・ "+fmt(j.speed)+"/s"+eta(j):""}${j.error?" ・ ⚠ "+escapeHtml(j.error):""}</div>
         <div class="meta">${escapeHtml(j.url)}</div>
         <div class="row" style="margin-top:6px">${btns.join("")}</div>
       </div>`}).join("");
     const fd=await (await fetch("/api/files")).json();
-    $("filesSummary").textContent=fd.count?`${fd.count}ファイル ・ 合計 ${fmt(fd.total_size)}`:"";
+    $("filesSummary").textContent=fd.count?`${fd.count}ファイル ・ 合計 ${fmt(fd.total_size)}`+(fd.shown<fd.count?`（新しい順に${fd.shown}件を表示）`:""):"";
     $("files").innerHTML=fd.count?fd.files.map(f=>`<tr><td>${escapeHtml(f.path)}</td><td class="num">${fmt(f.size)}</td><td>${dt(f.mtime)}</td></tr>`).join(""):'<tr><td colspan="3" class="small">まだありません</td></tr>';
   }catch(e){}
 }
 
-let previewData=null;
+let previewData=null,pvGroups=[];
 $("addBtn").onclick=async()=>{
   const urls=$("urls").value.trim();if(!urls)return;
   $("addBtn").disabled=true;$("addMsg").textContent="";
@@ -179,18 +179,20 @@ $("addBtn").onclick=async()=>{
       const files=[...d.files].sort((a,b)=>((a.subdir||"")+"/"+a.relpath).localeCompare((b.subdir||"")+"/"+b.relpath));
       previewData.files=files;
       let html=`<div class="small" style="margin-bottom:8px">ダウンロードするファイルを選んでください。フォルダ（Q2_0 など量子化別フォルダ）単位で一括選択もできます。</div><table><tr><th style="width:36px"></th><th>ファイル</th><th style="text-align:right">サイズ</th></tr>`;
-      let lastGroup=null;
+      let lastGroup=null;pvGroups=[];
       files.forEach((f,i)=>{
         const full=(f.subdir?f.subdir+"/":"")+f.relpath;
         const group=f.relpath.includes("/")?full.slice(0,full.lastIndexOf("/")):(f.subdir||"（ルート）");
         if(group!==lastGroup){
-          lastGroup=group;
-          html+=`<tr><td colspan="3" style="background:#eef3f0"><b>📁 ${escapeHtml(group)}</b> <button class="sub" style="padding:3px 10px;font-size:12px" onclick="pvGroup('${escapeHtml(group)}',true)">全選択</button> <button class="sub" style="padding:3px 10px;font-size:12px" onclick="pvGroup('${escapeHtml(group)}',false)">全解除</button></td></tr>`;
+          lastGroup=group;pvGroups.push(group);const g=pvGroups.length-1;
+          html+=`<tr><td colspan="3" style="background:#eef3f0"><b>📁 ${escapeHtml(group)}</b> <button class="sub" style="padding:3px 10px;font-size:12px" onclick="pvGroup(${g},true)">全選択</button> <button class="sub" style="padding:3px 10px;font-size:12px" onclick="pvGroup(${g},false)">全解除</button></td></tr>`;
         }
-        html+=`<tr><td><input type="checkbox" class="pv-check" data-i="${i}" data-group="${escapeHtml(group)}" checked onchange="pvUpdate()"></td><td>${escapeHtml(full)}</td><td class="num">${fmt(f.size)}</td></tr>`;
+        const g=pvGroups.length-1;
+        html+=`<tr><td><input type="checkbox" class="pv-check" data-i="${i}" data-group="${g}" ${f.exists?"":"checked"} onchange="pvUpdate()"></td><td>${escapeHtml(full)}${f.exists?' <span class="badge">保存済み</span>':""}</td><td class="num">${fmt(f.size)}</td></tr>`;
       });
       html+=`</table><div style="margin-top:10px" id="pvTotal"></div>
         ${d.errors&&d.errors.length?`<div class="ng" style="margin-top:8px">${d.errors.map(escapeHtml).join("<br>")}</div>`:""}
+        ${files.some(f=>f.exists)?'<div class="hint">「保存済み」のファイルは既に保存先にあるため、最初はチェックを外しています（チェックすると上書きします）。</div>':""}
         <div class="hint">保存先フォルダの空き容量と比べて、問題ないか確認してください。</div>`;
       $("previewBody").innerHTML=html;
       pvUpdate();
@@ -201,8 +203,8 @@ $("addBtn").onclick=async()=>{
 function pvSelected(){
   return [...document.querySelectorAll(".pv-check")].filter(c=>c.checked).map(c=>previewData.files[Number(c.dataset.i)]);
 }
-function pvGroup(group,on){
-  document.querySelectorAll(".pv-check").forEach(c=>{if(c.dataset.group===group)c.checked=on});
+function pvGroup(g,on){
+  document.querySelectorAll(".pv-check").forEach(c=>{if(c.dataset.group===String(g))c.checked=on});
   pvUpdate();
 }
 function pvUpdate(){
@@ -218,9 +220,11 @@ $("previewCancel").onclick=()=>{$("modalBg").style.display="none"};
 $("previewStart").onclick=async()=>{
   $("previewStart").disabled=true;
   const items=pvSelected().map(f=>({url:f.url,relpath:f.relpath,subdir:f.subdir}));
-  const d=await (await fetch("/api/add",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({items})})).json();
+  let d;
+  try{d=await (await fetch("/api/add",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({items})})).json()}
+  catch(e){d={error:"通信に失敗しました"}}
   $("modalBg").style.display="none";
-  $("addMsg").textContent=(d.added?d.added.length+"件のダウンロードを開始しました。":"")+(d.errors&&d.errors.length?" エラー: "+d.errors.join(" / "):"");
+  $("addMsg").textContent=(d.added?d.added.length+"件のダウンロードを開始しました。":"")+(d.skipped?` ${d.skipped}件は同じ保存先のジョブが既に待機/DL中のためスキップしました。`:"")+(d.error?" エラー: "+d.error:"")+(d.errors&&d.errors.length?" エラー: "+d.errors.join(" / "):"");
   if(d.added&&d.added.length)$("urls").value="";
   refresh();
 };
@@ -230,12 +234,25 @@ $("clearBtn").onclick=async()=>{
 };
 $("saveSettings").onclick=async()=>{
   const days=[...document.querySelectorAll(".daycb")].filter(c=>c.checked).map(c=>Number(c.value));
-  await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({hf_token:$("hf_token").value,max_concurrent:$("max_concurrent").value,max_speed_mbps:$("max_speed_mbps").value,schedule_enabled:$("schedule_enabled").checked,schedule_start:$("schedule_start").value,schedule_end:$("schedule_end").value,schedule_days:days})});
-  $("setMsg").textContent="保存しました";loadSettings();refresh();
+  const body={max_concurrent:$("max_concurrent").value,max_speed_mbps:$("max_speed_mbps").value,schedule_enabled:$("schedule_enabled").checked,schedule_start:$("schedule_start").value,schedule_end:$("schedule_end").value,schedule_days:days};
+  if($("hf_token").value.trim())body.hf_token=$("hf_token").value.trim();  // 空欄なら既存のトークンを維持
+  await saveSettingsBody(body);
 };
+$("clearToken").onclick=async()=>{
+  if(!confirm("保存されているHFトークンを削除しますか？"))return;
+  await saveSettingsBody({clear_hf_token:true});
+};
+async function saveSettingsBody(body){
+  try{
+    const r=await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const d=await r.json();
+    $("setMsg").innerHTML=r.ok?"保存しました":`<span class="ng">保存できませんでした: ${escapeHtml(d.error||r.status)}</span>`;
+  }catch(e){$("setMsg").innerHTML='<span class="ng">保存できませんでした（通信エラー）</span>'}
+  loadSettings();refresh();
+}
 async function loadSettings(){
   const s=await (await fetch("/api/settings")).json();
-  $("hf_token").value=s.hf_token==="***"?"":s.hf_token;$("hf_token").placeholder=s.hf_token==="***"?"設定済み（変更する場合のみ入力）":"未設定";
+  $("hf_token").value=s.hf_token==="***"?"":s.hf_token;$("hf_token").placeholder=s.hf_token==="***"?"設定済み（変更する場合のみ入力）":"未設定";$("clearToken").style.display=s.hf_token==="***"?"":"none";
   $("max_concurrent").value=s.max_concurrent||2;
   $("max_speed_mbps").value=s.max_speed_mbps||0;
   $("schedule_enabled").checked=!!s.schedule_enabled;
