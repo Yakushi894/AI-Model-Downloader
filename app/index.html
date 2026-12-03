@@ -16,6 +16,10 @@
   button{font-size:14px;padding:9px 18px;border:0;border-radius:8px;background:#1f6f43;color:#fff;cursor:pointer}
   button.sub{background:#666}
   button.danger{background:#a33}
+  button.jobbtn{padding:7px 14px;font-size:13px;border:2px solid transparent}
+  button.resume{background:#1f6f43;color:#fff}
+  button.pausebtn{background:#b45309;color:#fff}
+  button.cancelbtn{background:#fff;color:#b02a37;border-color:#d73a49;font-weight:700}
   button:disabled{opacity:.45;cursor:default}
   .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .small{font-size:12.5px;color:#555}
@@ -117,7 +121,7 @@
     <h2>ダウンロード内容の確認</h2>
     <div id="previewBody"><div class="small">確認中…</div></div>
     <div class="row" style="margin-top:14px;justify-content:flex-end">
-      <button class="sub" id="previewCancel">キャンセル</button>
+      <button class="jobbtn cancelbtn" id="previewCancel">キャンセル</button>
       <button id="previewStart" disabled>この内容でダウンロード開始</button>
     </div>
   </div>
@@ -146,11 +150,11 @@ async function refresh(){
     else $("jobs").innerHTML=d.jobs.map(j=>{
       const pct=j.percent==null?0:j.percent;
       const btns=[];
-      if(j.status==="downloading")btns.push(`<button class="sub" onclick="act(${j.id},'pause')">一時停止</button>`);
-      if(["paused","failed","cancelled","scheduled"].includes(j.status))btns.push(`<button class="sub" onclick="act(${j.id},'resume')">再開</button>`);
-      if(["queued","downloading","paused"].includes(j.status))btns.push(`<button class="sub" onclick="act(${j.id},'cancel')">キャンセル</button>`);
+      if(j.status==="downloading")btns.push(`<button class="jobbtn pausebtn" onclick="act(${j.id},'pause')">一時停止</button>`);
+      if(["paused","failed","cancelled","scheduled"].includes(j.status))btns.push(`<button class="jobbtn resume" onclick="act(${j.id},'resume')">再開</button>`);
+      if(["queued","downloading","paused"].includes(j.status))btns.push(`<button class="jobbtn cancelbtn" onclick="act(${j.id},'cancel')">キャンセル</button>`);
       const delLabel=j.status==="completed"?"一覧から削除":"削除";
-      btns.push(`<button class="danger" onclick="if(confirm('${delLabel}しますか？（保存済みファイルは消えません）'))act(${j.id},'delete')">${delLabel}</button>`);
+      btns.push(`<button class="jobbtn danger" onclick="if(confirm('${delLabel}しますか？（保存済みファイルは消えません）'))act(${j.id},'delete')">${delLabel}</button>`);
       return `<div class="job">
         <div class="row" style="justify-content:space-between"><span class="name">${escapeHtml((j.subdir?j.subdir+"/":"")+j.relpath)}</span><span class="badge">${STATUS[j.status]||j.status}</span></div>
         <div class="bar ${j.status}"><i style="width:${pct}%"></i></div>
