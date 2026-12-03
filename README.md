@@ -75,3 +75,7 @@ Synology NAS にダウンロードするコンテナです。
 docker build -t yuichi894/ai-model-downloader .
 docker compose up -d
 ```
+
+## 免責事項
+
+本ツールは現状のまま（AS IS）で提供されます。動作の保証はなく、利用によって生じたいかなる損害・トラブルについても、作者は一切の責任を負いません。自己責任でご利用ください。
