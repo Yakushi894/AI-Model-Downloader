@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI Model Downloader v1.5</title>
+<title>AI Model Downloader v1.6</title>
 <style>
   body{font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif;margin:0;background:#f4f5f7;color:#222}
   .wrap{max-width:1080px;margin:0 auto;padding:20px 14px 48px}
@@ -47,11 +47,34 @@
   .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:60;display:none}
   .modal{background:#fff;border-radius:10px;max-width:720px;margin:5vh auto;padding:16px 18px;max-height:86vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.3)}
   .modal h2{margin-top:0}
+  select{font-size:14px;padding:8px 10px;border:1px solid #bbb;border-radius:6px}
+  td.pvgroup{background:#eef3f0}
+  #bgcanvas{position:fixed;inset:0;z-index:0;pointer-events:none}
+  .wrap{position:relative;z-index:1}
+  body.dark{background:#16120d;color:#e9dfcd}
+  body.dark .card,body.dark details.settings{background:#211a12;border-color:#4a3a22}
+  body.dark .sub,body.dark .hint,body.dark .small,body.dark .meta,body.dark .sgrid .note{color:#b8a888}
+  body.dark table{background:#211a12}
+  body.dark th,body.dark td{border-color:#4a3a22}
+  body.dark th{background:#2c2317}
+  body.dark td.pvgroup{background:#2c2317}
+  body.dark input[type=text],body.dark input[type=password],body.dark input[type=number],body.dark input[type=time],body.dark select,body.dark textarea{background:#171310;color:#e9dfcd;border-color:#6b5322}
+  body.dark button{background:#b35c00}
+  body.dark button.sub{background:#555}
+  body.dark button.utilbtn{background:#211a12;color:#e9dfcd;border-color:#ff9e3d}
+  body.dark button.cancelbtn{background:#d73a49;color:#fff;border-color:#8f1d22}
+  body.dark .job{border-top-color:#4a3a22}
+  body.dark .bar{background:#3a2c1a}
+  body.dark .badge{background:#2c2317;border-color:#4a3a22;color:#e9dfcd}
+  body.dark .modal{background:#211a12;color:#e9dfcd}
+  body.dark a{color:#ff9e3d}
+  body.dark .ok{color:#7dd87d}
 </style>
 </head>
 <body>
+<canvas id="bgcanvas"></canvas>
 <div class="wrap">
-  <h1>📥 AI Model Downloader <span style="font-size:13px;color:#555">v1.5</span></h1>
+  <h1>📥 AI Model Downloader <span style="font-size:13px;color:#555">v1.6</span></h1>
   <div class="sub">Hugging Face などのモデルを、URLを貼るだけでNASにダウンロードします。ブラウザを閉じてもDLは続きます。</div>
 
   <div class="card">
@@ -111,6 +134,15 @@
       <span class="note">日をまたぐ指定OK。例: 23:00〜06:00。時間帯の外では自動で待機し、入ると途中から自動再開します。</span>
       <label>曜日</label>
       <span class="row" id="daysRow"></span>
+      <label>テーマ</label>
+      <select id="themeSel"><option value="light">ライトテーマ</option><option value="black">ブラックテーマ（エヴァ風）</option></select>
+      <label>背景アニメーション</label>
+      <select id="bgAnimSel"><option value="on">ON</option><option value="off">OFF</option></select>
+      <label>ノード数</label>
+      <select id="bgNodesSel"><option value="low">少ない（44）</option><option value="mid">中（88）</option><option value="high">多い（160）</option></select>
+      <label>ノード表示</label>
+      <select id="bgShowSel"><option value="1">表示する</option><option value="0">完全に非表示</option></select>
+      <span class="note">テーマと背景アニメーションの設定は、このブラウザに保存されます（上のサーバー設定とは別です）。</span>
     </div>
     <div class="row" style="margin-top:12px">
       <button id="saveSettings">保存</button>
@@ -192,7 +224,7 @@ $("addBtn").onclick=async()=>{
         const group=f.relpath.includes("/")?full.slice(0,full.lastIndexOf("/")):(f.subdir||"（ルート）");
         if(group!==lastGroup){
           lastGroup=group;pvGroups.push(group);const g=pvGroups.length-1;
-          html+=`<tr><td colspan="3" style="background:#eef3f0"><b>📁 ${escapeHtml(group)}</b> <button class="utilbtn" style="padding:3px 10px;font-size:12px" onclick="pvGroup(${g},true)">全選択</button> <button class="utilbtn" style="padding:3px 10px;font-size:12px" onclick="pvGroup(${g},false)">全解除</button></td></tr>`;
+          html+=`<tr><td colspan="3" class="pvgroup"><b>📁 ${escapeHtml(group)}</b> <button class="utilbtn" style="padding:3px 10px;font-size:12px" onclick="pvGroup(${g},true)">全選択</button> <button class="utilbtn" style="padding:3px 10px;font-size:12px" onclick="pvGroup(${g},false)">全解除</button></td></tr>`;
         }
         const g=pvGroups.length-1;
         html+=`<tr><td><input type="checkbox" class="pv-check" data-i="${i}" data-group="${g}" ${f.exists?"":"checked"} onchange="pvUpdate()"></td><td>${escapeHtml(full)}${f.exists?' <span class="badge">保存済み</span>':""}</td><td class="num">${fmt(f.size)}</td></tr>`;
@@ -268,6 +300,37 @@ async function loadSettings(){
   const days=new Set(s.schedule_days||[0,1,2,3,4,5,6]);
   document.querySelectorAll(".daycb").forEach(c=>c.checked=days.has(Number(c.value)));
 }
+const BG_PALS={light:{n:'100,116,139',l:'100,116,139',na:0.55,la:0.30},black:{n:'255,150,40',l:'255,120,20',na:0.80,la:0.42}};
+const BG_COUNTS={low:44,mid:88,high:160};
+let bgRun=false,bgCtx=null,bgNS=[];
+const bgCv=$("bgcanvas");
+function bgPref(k,d){try{return localStorage.getItem(k)||d}catch(e){return d}}
+function bgSetPref(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+function bgResize(){if(bgCv){bgCv.width=innerWidth;bgCv.height=innerHeight}}
+addEventListener("resize",bgResize);
+function bgBuild(){bgNS=[];const n=BG_COUNTS[bgPref("bgNodes","mid")]||88;for(let i=0;i<n;i++)bgNS.push({x:Math.random()*innerWidth,y:Math.random()*innerHeight,vx:(Math.random()-0.5)*0.35,vy:(Math.random()-0.5)*0.35,g:document.body.classList.contains("dark")&&i%6===0})}
+function bgTick(){
+  if(!bgRun)return;
+  const P=document.body.classList.contains("dark")?BG_PALS.black:BG_PALS.light,LINK=130,W=bgCv.width,H=bgCv.height;
+  bgCtx.clearRect(0,0,W,H);
+  for(const a of bgNS){a.x+=a.vx;a.y+=a.vy;if(a.x<0)a.x+=W;if(a.x>W)a.x-=W;if(a.y<0)a.y+=H;if(a.y>H)a.y-=H}
+  for(let i=0;i<bgNS.length;i++)for(let j=i+1;j<bgNS.length;j++){const a=bgNS[i],b=bgNS[j],dx=a.x-b.x,dy=a.y-b.y,d=Math.hypot(dx,dy);if(d<LINK){bgCtx.strokeStyle=`rgba(${P.l},${(P.la*(1-d/LINK)).toFixed(3)})`;bgCtx.lineWidth=1;bgCtx.beginPath();bgCtx.moveTo(a.x,a.y);bgCtx.lineTo(b.x,b.y);bgCtx.stroke()}}
+  for(const a of bgNS){bgCtx.fillStyle=a.g?`rgba(110,220,130,${P.na})`:`rgba(${P.n},${P.na})`;bgCtx.beginPath();bgCtx.arc(a.x,a.y,1.6,0,6.2832);bgCtx.fill()}
+  requestAnimationFrame(bgTick);
+}
+function bgApply(){
+  const theme=bgPref("uiTheme","light");
+  document.body.classList.toggle("dark",theme==="black");
+  $("themeSel").value=theme;$("bgAnimSel").value=bgPref("bgAnim","on");$("bgNodesSel").value=bgPref("bgNodes","mid");$("bgShowSel").value=bgPref("bgShow","1");
+  const show=bgPref("bgAnim","on")==="on"&&bgPref("bgShow","1")==="1";
+  bgCv.style.display=show?"":"none";
+  if(show){bgResize();bgBuild();if(!bgRun){bgRun=true;bgCtx=bgCv.getContext("2d");requestAnimationFrame(bgTick)}}else bgRun=false;
+}
+$("themeSel").onchange=e=>{bgSetPref("uiTheme",e.target.value);bgApply()};
+$("bgAnimSel").onchange=e=>{bgSetPref("bgAnim",e.target.value);bgApply()};
+$("bgNodesSel").onchange=e=>{bgSetPref("bgNodes",e.target.value);bgApply()};
+$("bgShowSel").onchange=e=>{bgSetPref("bgShow",e.target.value);bgApply()};
+bgApply();
 function setFilesCollapsed(c){$("filesWrap").style.display=c?"none":"";$("filesToggle").textContent=c?"開く":"折りたたむ";try{localStorage.setItem("filesCollapsed",c?"1":"0")}catch(e){}}
 $("filesToggle").onclick=()=>setFilesCollapsed($("filesWrap").style.display!=="none");
 try{if(localStorage.getItem("filesCollapsed")==="1")setFilesCollapsed(true)}catch(e){}
